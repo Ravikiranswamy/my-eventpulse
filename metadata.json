@@ -1,0 +1,6 @@
+{
+  "name": "EventPulse",
+  "description": "Explore and organize events from intimate birthdays to global conferences.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

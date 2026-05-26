@@ -1,0 +1,140 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Global Safety Net (Rule 1)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+    
+    // Global Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    function isEmailVerified() {
+      return isSignedIn() && (request.auth.token.email_verified == true);
+    }
+    
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    
+    function incoming() {
+      return request.resource.data;
+    }
+    
+    function existing() {
+      return resource.data;
+    }
+
+    // Validation Blueprint for Event
+    function isValidEvent(data) {
+      return data.keys().hasAll(['id', 'name', 'description', 'type', 'location', 'address', 'image', 'startDate', 'endDate', 'maxCapacity', 'registeredCount', 'price', 'contactEmail', 'contactPhone', 'creatorId'])
+        && (data.keys().size() == 15 || (data.keys().size() == 16 && data.keys().hasAll(['isLive'])))
+        && data.id is string && data.id.size() <= 128
+        && data.name is string && data.name.size() <= 150
+        && data.description is string && data.description.size() <= 2000
+        && data.type is string && data.type.size() <= 50
+        && data.location is string && data.location.size() <= 150
+        && data.address is string && data.address.size() <= 250
+        && data.image is string && data.image.size() <= 500
+        && data.startDate is string && data.startDate.size() <= 50
+        && data.endDate is string && data.endDate.size() <= 50
+        && data.maxCapacity is int && data.maxCapacity >= 0
+        && data.registeredCount is int && data.registeredCount >= 0
+        && data.price is int && data.price >= 0
+        && data.contactEmail is string && data.contactEmail.size() <= 150
+        && data.contactPhone is string && data.contactPhone.size() <= 50
+        && data.creatorId is string && data.creatorId.size() <= 128;
+    }
+
+    // Validation Blueprint for Registration
+    function isValidRegistration(data) {
+      return data.keys().hasAll(['id', 'eventId', 'userId', 'userName', 'userEmail', 'status', 'date'])
+        && (data.keys().size() == 7 || (data.keys().size() == 8 && data.keys().hasAll(['rating'])))
+        && data.id is string && data.id.size() <= 128
+        && data.eventId is string && data.eventId.size() <= 128
+        && data.userId is string && data.userId.size() <= 128
+        && data.userName is string && data.userName.size() <= 150
+        && data.userEmail is string && data.userEmail.size() <= 150
+        && data.status is string && (data.status == 'Confirmed' || data.status == 'Waitlisted' || data.status == 'Cancelled')
+        && data.date is string && data.date.size() <= 50
+        && (!data.keys().hasAll(['rating']) || (data.rating is int && data.rating >= 1 && data.rating <= 5));
+    }
+
+    // Match patterns and collection rules
+    match /events/{eventId} {
+      allow read: if true; // Public listings
+      
+      allow create: if isEmailVerified()
+        && isValidId(eventId)
+        && isValidEvent(incoming())
+        && incoming().creatorId == request.auth.uid
+        && incoming().registeredCount == 0; // Fresh events have 0 registrations initially
+        
+      allow update: if isEmailVerified()
+        && isValidId(eventId)
+        && isValidEvent(incoming())
+        && (
+          // Case 1: The original designer edits general fields
+          (incoming().creatorId == request.auth.uid 
+           && incoming().creatorId == existing().creatorId 
+           && incoming().id == existing().id
+           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'type', 'location', 'address', 'image', 'startDate', 'endDate', 'maxCapacity', 'price', 'contactEmail', 'contactPhone', 'isLive']))
+          ||
+          // Case 2: System or Registrations increments/decrements registeredCount (derived sync)
+          // Since an attendee is signing up, we allow any verified user to update the registeredCount field
+          // ONLY if it changes and all other fields are unmodified!
+          (incoming().diff(existing()).affectedKeys().hasOnly(['registeredCount'])
+           && incoming().creatorId == existing().creatorId
+           && incoming().id == existing().id)
+        );
+        
+      allow delete: if isEmailVerified()
+        && isValidId(eventId)
+        && existing().creatorId == request.auth.uid;
+    }
+
+    match /registrations/{registrationId} {
+      // Secure list query constraint (Rule 8) - only view own registrations or admins view all
+      allow list: if isEmailVerified()
+        && (resource.data.userId == request.auth.uid || exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+        
+      allow get: if isEmailVerified()
+        && isValidId(registrationId)
+        && (resource.data.userId == request.auth.uid || exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+        
+      allow create: if isEmailVerified()
+        && isValidId(registrationId)
+        && isValidRegistration(incoming())
+        && incoming().userId == request.auth.uid
+        // Global Consistency validation: check if event exists in the db! (Rule 11)
+        && exists(/databases/$(database)/documents/events/$(incoming().eventId));
+        
+      allow update: if isEmailVerified()
+        && isValidId(registrationId)
+        && isValidRegistration(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().eventId == existing().eventId
+        && incoming().id == existing().id
+        && (
+          // Action 1: Rate event (affected keys only rating)
+          incoming().diff(existing()).affectedKeys().hasOnly(['rating'])
+          ||
+          // Action 2: Change Status (cancel registration)
+          incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+        );
+        
+      allow delete: if isEmailVerified()
+        && isValidId(registrationId)
+        && existing().userId == request.auth.uid;
+    }
+    
+    // Admins Concept
+    match /admins/{adminId} {
+      allow read: if isSignedIn();
+    }
+  }
+}

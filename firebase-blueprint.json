@@ -1,0 +1,54 @@
+{
+  "entities": {
+    "Event": {
+      "title": "Event",
+      "description": "An organized event listed on the platform.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "type": { "type": "string" },
+        "location": { "type": "string" },
+        "address": { "type": "string" },
+        "image": { "type": "string" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "maxCapacity": { "type": "number" },
+        "registeredCount": { "type": "number" },
+        "price": { "type": "number" },
+        "contactEmail": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "isLive": { "type": "boolean" },
+        "creatorId": { "type": "string" }
+      },
+      "required": ["id", "name", "description", "type", "location", "address", "image", "startDate", "endDate", "maxCapacity", "registeredCount", "price", "contactEmail", "contactPhone"]
+    },
+    "Registration": {
+      "title": "Registration",
+      "description": "An RSVP registration to a specific event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "eventId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "status": { "type": "string", "enum": ["Confirmed", "Waitlisted", "Cancelled"] },
+        "date": { "type": "string" },
+        "rating": { "type": "number" }
+      },
+      "required": ["id", "eventId", "userId", "userName", "userEmail", "status", "date"]
+    }
+  },
+  "firestore": {
+    "/events/{eventId}": {
+      "schema": "Event",
+      "description": "Collection of all public and custom events."
+    },
+    "/registrations/{registrationId}": {
+      "schema": "Registration",
+      "description": "Collection of RSVPs and bookings."
+    }
+  }
+}
